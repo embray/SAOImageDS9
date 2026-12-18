@@ -105,6 +105,11 @@ TKIMGTMPFILES = \
 
 all	: saods9
 
+# This rule allows generated Makefiles to be regenerated when their
+# templates change.
+Makefile : $(OS)/Makefile.in
+	./config.status
+
 dirs	:
 	@echo ""
 	@echo "*** Cores $(JOBS) ***"
@@ -117,14 +122,14 @@ dirs	:
 ds9	: ds9/$(OS)/Makefile
 	@echo ""
 	@echo "*** $@ ***"
-	$(MAKE) -C ds9/$(OS) -j $(JOBS)
+	$(MAKE) -C ds9/$(OS) -j $(JOBS) LIBASDF_LIBS="$(LIBASDF_LIBS)"
 
 debug	: ds9/$(OS)/Makefile
 	@echo ""
 	@echo "*** $@ ***"
-	$(MAKE) -C ds9/$(OS)  -j $(JOBS) debug
+	$(MAKE) -C ds9/$(OS)  -j $(JOBS) debug LIBASDF_LIBS="$(LIBASDF_LIBS)"
 
-ds9/$(OS)/Makefile :
+ds9/$(OS)/Makefile : ds9/$(OS)/Makefile.in ds9/$(OS)/configure
 	@echo ""
 	@echo "*** $@ ***"
 	cd ds9/$(OS); \
@@ -154,9 +159,9 @@ openssl/Makefile:
 tclfitsy: tclfitsy/Makefile
 	@echo ""
 	@echo "*** $@ ***"
-	$(MAKE) -C tclfitsy -j $(JOBS) install
+	$(MAKE) -C tclfitsy -j $(JOBS) install CPPFLAGS="$(LIBASDF_CFLAGS)"
 
-tclfitsy/Makefile :
+tclfitsy/Makefile : tclfitsy/Makefile.in tclfitsy/configure
 	@echo ""
 	@echo "*** $@ ***"
 	cd tclfitsy; \
@@ -461,9 +466,9 @@ tkagif/Makefile :
 tksao	: tksao/Makefile
 	@echo ""
 	@echo "*** $@ ***"
-	$(MAKE) -C tksao -j $(JOBS) install
+	$(MAKE) -C tksao -j $(JOBS) install CPPFLAGS="$(LIBASDF_CFLAGS)"
 
-tksao/Makefile :
+tksao/Makefile : tksao/Makefile.in tksao/configure
 	@echo ""
 	@echo "*** $@ ***"
 	cd tksao; \
@@ -497,9 +502,9 @@ vector/Makefile :
 fitsy	: fitsy/Makefile
 	@echo ""
 	@echo "*** $@ ***"
-	$(MAKE) -C fitsy -j $(JOBS) install
+	$(MAKE) -C fitsy -j $(JOBS) install CPPFLAGS="$(LIBASDF_CFLAGS)"
 
-fitsy/Makefile :
+fitsy/Makefile : fitsy/Makefile.in fitsy/configure
 	@echo ""
 	@echo "*** $@ ***"
 	cd fitsy; \
@@ -582,10 +587,42 @@ libyaml/Makefile :
 
 #-------------------------- libasdf
 
-# Not vendored: built out-of-tree from an existing libasdf source checkout
-# and installed into $(prefix) as a static library. libfyaml and the
-# compression libraries come from the system.
-LIBASDF_SRC ?= $(HOME)/src/asdf-format/libasdf
+# Not vendored. By default the installed libasdf is used, found with
+# pkg-config. Set LIBASDF_SRC to a libasdf source checkout to instead build
+# it out-of-tree and install it into $(prefix) as a static library; libfyaml
+# and the compression libraries still come from the system.
+#
+# Will need to change this later if a decision is made to vendor libasdf;
+# nevertheless for package managers it would be a lot better if fewer deps
+# were vendored, or at least usable from the system.
+ifeq ($(LIBASDF_SRC),)
+
+LIBASDF_PKGCONFIG := pkg-config
+
+LIBASDF_CFLAGS	:= $(shell $(LIBASDF_PKGCONFIG) --cflags libasdf)
+LIBASDF_LIBS	:= $(shell $(LIBASDF_PKGCONFIG) --libs libasdf)
+# an installed libasdf is normally shared; let ds9 find it at run time
+LIBASDF_LIBS	+= -Wl,-rpath,$(shell $(LIBASDF_PKGCONFIG) --variable=libdir libasdf)
+
+libasdf	:
+	@echo ""
+	@echo "*** $@ ***"
+	$(LIBASDF_PKGCONFIG) --print-errors --exists libasdf
+
+else
+
+# libasdf registers its compressors from constructor functions that nothing
+# references directly, so a plain static link drops them; hence
+# --whole-archive is needed
+#
+# Ths should also be fixed upstream: libasdf should have a manual intialization
+# routine that can be called from static libs, for example.
+ifeq ($(shell uname),Darwin)
+LIBASDF_LIBS	= -Wl,-force_load,$(libdir)/libasdf.a
+else
+LIBASDF_LIBS	= -Wl,--whole-archive $(libdir)/libasdf.a -Wl,--no-whole-archive
+endif
+LIBASDF_LIBS	+= -lfyaml -lstatgrab -lmd
 
 libasdf	: build/libasdf/Makefile
 	@echo ""
@@ -600,6 +637,8 @@ build/libasdf/Makefile :
 	$(LIBASDF_SRC)/configure \
 	--disable-shared --enable-static --disable-tool \
 	$(PREFIX)
+
+endif
 
 libasdfclean :
 	@echo ""

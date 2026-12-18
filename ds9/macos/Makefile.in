@@ -204,6 +204,7 @@ ds9base	: $(OBJS) $(LLIBS)
 	$(CXX) $(CFLAGS) -o $@ \
 	$(OBJS) \
 	$(LLIBS) \
+	$(LIBASDF_LIBS) \
 	-L $(prefix)/openssl -lssl -lcrypto \
 	$(TK_LIB_SPEC) \
 	$(TCL_LIB_SPEC) \
